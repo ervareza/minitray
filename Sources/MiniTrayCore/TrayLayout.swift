@@ -63,6 +63,8 @@ public enum TrayLayout {
             let value = s.cpu.map { Format.percent($0.usage) } ?? p
             var history = Array(s.cpuHistory.suffix(graphBarCount))
             if history.isEmpty, let usage = s.cpu?.usage { history = [usage] }
+            // Always the same number of bars, so the tray width is fixed from the first sample.
+            history = Array(repeating: 0, count: graphBarCount - history.count) + history
             return labelled(item, label: "CPU", value: value, reserved: "100%", graph: history, symbol: "cpu")
 
         case .memory:

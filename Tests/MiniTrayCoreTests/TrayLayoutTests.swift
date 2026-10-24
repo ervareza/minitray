@@ -41,3 +41,12 @@ private func snap() -> MetricsSnapshot {
     let seg = TrayLayout.segments(settings: .defaults, snapshot: x)[0]
     for (line, reserved) in zip(seg.lines, seg.reservedLines) { #expect(line.count <= reserved.count) }
 }
+
+@Test func cpuGraphKeepsFixedBarCountFromStart() {
+    var s = AppSettings.defaults
+    s.trayItems[1].style = .graph
+    var x = snap()
+    x.cpuHistory = [0.4, 0.6]
+    let cpu = TrayLayout.segments(settings: s, snapshot: x)[1]
+    #expect(cpu.graphValues == [0, 0, 0, 0, 0, 0, 0.4, 0.6])
+}

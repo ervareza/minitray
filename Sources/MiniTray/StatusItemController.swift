@@ -8,6 +8,8 @@ final class StatusItemController: NSObject {
     private let onClick: (NSStatusBarButton) -> Void
     private var lastSegments: [TraySegment]?
 
+    var button: NSStatusBarButton? { item.button }
+
     init(store: SettingsStore, onClick: @escaping (NSStatusBarButton) -> Void) {
         self.store = store
         self.onClick = onClick

@@ -45,9 +45,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.sampler.start(interval: self.store.settings.interval)
         }
 
-        // `open MiniTray.app --args -MiniTrayOpenSettings YES` opens Settings directly.
+        // `open MiniTray.app --args -MiniTrayOpenSettings YES` (or -MiniTrayOpenPanel YES) opens it directly.
         if UserDefaults.standard.bool(forKey: "MiniTrayOpenSettings") {
             openSettings()
+        }
+        if UserDefaults.standard.bool(forKey: "MiniTrayOpenPanel") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, let button = self.statusItem.button else { return }
+                self.panel.toggle(relativeTo: button)
+            }
         }
     }
 

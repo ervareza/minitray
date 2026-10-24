@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private let sampler = Sampler(source: SystemMetricsSource())
     private var statusItem: StatusItemController!
-    private var panelOpen = false
+    private var panel: PanelController!
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         statusItem = StatusItemController(store: store) { [weak self] button in
             self?.statusItemClicked(button)
+        }
+        panel = PanelController(store: store, sampler: sampler) { [weak self] in
+            self?.openSettings()
         }
         sampler.onSnapshot = { [weak self] snapshot in
             self?.received(snapshot)
@@ -50,20 +53,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sampler.start(interval: store.settings.interval)
         }
         lastInterval = store.settings.interval
+        panel.update(settings: store.settings)
         statusItem.update(snapshot: latestSnapshot)
     }
 
     private func applyDemand() {
         lastInterval = lastInterval ?? store.settings.interval
-        sampler.setDemand(trayMetrics: Set(store.settings.enabledTrayMetrics), panelOpen: panelOpen)
+        sampler.setDemand(trayMetrics: Set(store.settings.enabledTrayMetrics), panelOpen: panel?.isOpen ?? false)
     }
 
     private func received(_ snapshot: MetricsSnapshot) {
         latestSnapshot = snapshot
         statusItem.update(snapshot: snapshot)
+        panel.update(snapshot: snapshot)
     }
 
     private func statusItemClicked(_ button: NSStatusBarButton) {
-        NSLog("MiniTray: status item clicked")
+        panel.toggle(relativeTo: button)
+    }
+
+    private func openSettings() {
+        NSLog("MiniTray: open settings")
     }
 }

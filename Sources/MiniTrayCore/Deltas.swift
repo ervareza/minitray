@@ -84,3 +84,22 @@ public struct RingBuffer<Element> {
 }
 
 extension RingBuffer: Sendable where Element: Sendable {}
+
+/// Reuses an expensive reading until `interval` has passed (or the clock went backwards).
+public struct Throttled<Value> {
+    private let interval: TimeInterval
+    private var cached: (value: Value, time: TimeInterval)?
+
+    public init(every interval: TimeInterval) {
+        self.interval = interval
+    }
+
+    public mutating func value(at time: TimeInterval, compute: () -> Value) -> Value {
+        if let cached, time >= cached.time, time - cached.time < interval {
+            return cached.value
+        }
+        let value = compute()
+        cached = (value, time)
+        return value
+    }
+}

@@ -58,3 +58,12 @@ private func date(_ iso: String) -> Date {
     (1...5).forEach { r.append($0) }
     #expect(r.elements == [3, 4, 5])
 }
+
+@Test func throttledReusesValueWithinInterval() {
+    var calls = 0
+    var t = Throttled<Int>(every: 30)
+    #expect(t.value(at: 0) { calls += 1; return calls } == 1)
+    #expect(t.value(at: 29) { calls += 1; return calls } == 1)
+    #expect(t.value(at: 30) { calls += 1; return calls } == 2)
+    #expect(t.value(at: 5) { calls += 1; return calls } == 3)   // clock went backwards
+}

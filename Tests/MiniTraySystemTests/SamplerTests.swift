@@ -61,3 +61,19 @@ private final class FakeSource: MetricsSource {
     }
     #expect(d.data(forKey: "network.dailyTotal") != nil)
 }
+
+private final class FakeNetwork: NetworkReading {
+    func sample(at time: TimeInterval) -> (sample: NetworkSample, deltaBytes: UInt64)? {
+        (NetworkSample(interfaceName: "en0", displayName: "Wi-Fi", downBytesPerSecond: 1, upBytesPerSecond: 1, todayBytes: 0), 100)
+    }
+}
+
+@Test func dailyTotalCountsWhileNetworkIsHidden() {
+    let d = UserDefaults(suiteName: "minitray.test.\(UUID())")!
+    let src = SystemMetricsSource(defaults: d, network: FakeNetwork())
+    let hidden = src.read(metrics: [.cpu], includeTopApps: false, at: 0)
+    _ = src.read(metrics: [.cpu], includeTopApps: false, at: 2)
+    let shown = src.read(metrics: [.network], includeTopApps: false, at: 4)
+    #expect(hidden.network == nil)
+    #expect(shown.network?.todayBytes == 300)
+}

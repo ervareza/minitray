@@ -2,9 +2,13 @@ import Darwin
 import Foundation
 import SystemConfiguration
 
+public protocol NetworkReading: AnyObject {
+    func sample(at time: TimeInterval) -> (sample: NetworkSample, deltaBytes: UInt64)?
+}
+
 /// Throughput of the primary network interface only, so VPN tunnels are not counted twice.
 /// The first call (and the first call after the primary interface changes) returns nil.
-public final class NetworkReader {
+public final class NetworkReader: NetworkReading {
     private let store = SCDynamicStoreCreate(nil, "MiniTray" as CFString, nil, nil)
     private var down = CounterDelta()
     private var up = CounterDelta()

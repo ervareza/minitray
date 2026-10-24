@@ -1,1 +1,49 @@
 /* Bahasa Indonesia */
+
+/* Panel */
+"Network" = "Network";
+"Today" = "Hari ini";
+"CPU" = "CPU";
+"cores" = "core";
+"Memory" = "RAM";
+"Pressure normal" = "Tekanan normal";
+"Pressure elevated" = "Tekanan meningkat";
+"Pressure critical" = "Tekanan kritis";
+"Disk" = "Disk";
+"free" = "kosong";
+"Battery" = "Baterai";
+"Charging" = "Sedang dicas";
+"Plugged in" = "Terhubung ke daya";
+"On battery" = "Memakai baterai";
+"left" = "tersisa";
+"health" = "kesehatan";
+"cycles" = "siklus";
+"Top apps" = "Paling boros";
+"Chip" = "Chip";
+"Settings" = "Pengaturan";
+"Quit" = "Keluar";
+
+/* Settings window */
+"MiniTray Settings" = "Pengaturan MiniTray";
+"General" = "Umum";
+"Tray" = "Tray";
+"Panel" = "Panel";
+"About" = "Tentang";
+"Launch at login" = "Jalankan saat login";
+"Open System Settings → General → Login Items and add MiniTray." = "Buka System Settings → General → Login Items, lalu tambahkan MiniTray.";
+"Update every" = "Perbarui tiap";
+"Language" = "Bahasa";
+"System" = "Ikuti sistem";
+"Restart MiniTray" = "Mulai ulang MiniTray";
+"Preview" = "Pratinjau";
+"Shown in the menu bar · drag to reorder" = "Tampil di menu bar · seret untuk mengubah urutan";
+"Not available on this Mac" = "Tidak tersedia di Mac ini";
+"Text" = "Teks";
+"Graph" = "Grafik";
+"Line" = "Baris";
+"Icon" = "Ikon";
+"Temperature" = "Suhu";
+"Shown in the panel" = "Tampil di panel";
+"Version" = "Versi";
+"A very lightweight menu bar system monitor." = "Monitor sistem super ringan untuk menu bar.";
+"MIT License" = "Lisensi MIT";

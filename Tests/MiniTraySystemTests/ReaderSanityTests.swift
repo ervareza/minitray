@@ -33,3 +33,27 @@ import Testing
     #expect(s.freeBytes > 0 && s.freeBytes < s.totalBytes)
     #expect(s.readBytesPerSecond >= 0 && s.writeBytesPerSecond >= 0)
 }
+
+@Test func batteryReaderIsSaneWhenPresent() {
+    guard let b = BatteryReader().sample() else { return }
+    #expect((0...100).contains(b.percent))
+    if let h = b.healthPercent { #expect((1...150).contains(h)) }
+}
+
+@Test func temperatureIsPlausibleWhenReadable() {
+    guard let c = TemperatureReader().celsius() else { return }
+    #expect((1...150).contains(c))
+}
+
+@Test func processReaderSeesSystemProcesses() {
+    let apps = ProcessReader().topApps(limit: 500)
+    #expect(apps.contains { $0.name == "WindowServer" || $0.name == "kernel_task" || $0.name == "launchd" })
+}
+
+@Test func networkReaderReportsFromSecondCall() {
+    let r = NetworkReader()
+    let first = r.sample(at: 0)
+    if let first, first.sample.interfaceName == nil { return }   // no network on this machine
+    #expect(r.sample(at: 1) != nil)
+    #expect(r.sample(at: 2) != nil)
+}

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let sampler = Sampler(source: SystemMetricsSource())
     private var statusItem: StatusItemController!
     private var panel: PanelController!
+    private var settingsWindow: SettingsWindowController?
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -43,6 +44,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.sampler.start(interval: self.store.settings.interval)
         }
+
+        // `open MiniTray.app --args -MiniTrayOpenSettings YES` opens Settings directly.
+        if UserDefaults.standard.bool(forKey: "MiniTrayOpenSettings") {
+            openSettings()
+        }
     }
 
     private var lastInterval: SampleInterval?
@@ -73,6 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openSettings() {
-        NSLog("MiniTray: open settings")
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindowController(store: store, model: panel.model)
+        }
+        settingsWindow?.show()
     }
 }

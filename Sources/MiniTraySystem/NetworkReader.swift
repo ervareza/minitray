@@ -26,8 +26,10 @@ public final class NetworkReader {
         let total = counters.received &+ counters.sent
         let delta = lastTotal.map { total >= $0 ? total - $0 : 0 } ?? 0
         lastTotal = total
-        guard let downRate = down.rate(current: counters.received, at: time),
-              let upRate = up.rate(current: counters.sent, at: time) else { return nil }
+        // Both counters must record their baseline on every call, so evaluate both before checking.
+        let downRate = down.rate(current: counters.received, at: time)
+        let upRate = up.rate(current: counters.sent, at: time)
+        guard let downRate, let upRate else { return nil }
         let sample = NetworkSample(interfaceName: name, displayName: displayName(for: name),
                                    downBytesPerSecond: downRate, upBytesPerSecond: upRate, todayBytes: 0)
         return (sample, delta)

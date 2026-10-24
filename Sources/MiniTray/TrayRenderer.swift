@@ -13,19 +13,35 @@ enum TrayRenderer {
     private static let meterWidth: CGFloat = 6
     private static let graphHeight: CGFloat = 16
 
+    /// Rendered once into a bitmap: the menu bar redraws the item (and its copy on every display)
+    /// many times, and a drawing-handler image would lay the text out again each time.
     static func image(for segments: [TraySegment]) -> NSImage {
         let height = NSStatusBar.system.thickness
         let widths = segments.map(width)
         let total = widths.reduce(0, +) + spacing * CGFloat(max(segments.count - 1, 0))
-        let image = NSImage(size: NSSize(width: ceil(max(total, 1)), height: height), flipped: false) { _ in
-            var x: CGFloat = 0
-            for (segment, width) in zip(segments, widths) {
-                draw(segment, in: NSRect(x: x, y: 0, width: width, height: height))
-                x += width + spacing
-            }
-            return true
-        }
+        let size = NSSize(width: ceil(max(total, 1)), height: height)
+        let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        let image = NSImage(size: size)
         image.isTemplate = true
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return image }
+        // The point size must be set before the context is made, or drawing comes out at 1/scale.
+        bitmap.size = size
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return image }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        var x: CGFloat = 0
+        for (segment, width) in zip(segments, widths) {
+            draw(segment, in: NSRect(x: x, y: 0, width: width, height: height))
+            x += width + spacing
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        image.addRepresentation(bitmap)
         return image
     }
 
@@ -45,10 +61,24 @@ enum TrayRenderer {
         }
     }
 
+    /// Reserved lines are a small fixed set, so their widths are measured once (main thread only).
+    private static var reservedWidths: [String: CGFloat] = [:]
+
     private static func textWidth(_ segment: TraySegment) -> CGFloat {
-        let all = segment.lines.enumerated().map { ($0.element, font(segment, line: $0.offset)) }
-            + segment.reservedLines.enumerated().map { ($0.element, font(segment, line: $0.offset)) }
-        return ceil(all.map { ($0.0 as NSString).size(withAttributes: [.font: $0.1]).width }.max() ?? 0)
+        let actual = segment.lines.enumerated().map { measure($0.element, font(segment, line: $0.offset)) }
+        let reserved = segment.reservedLines.enumerated().map { line -> CGFloat in
+            let font = font(segment, line: line.offset)
+            let key = "\(font.pointSize)|\(line.element)"
+            if let cached = reservedWidths[key] { return cached }
+            let width = measure(line.element, font)
+            reservedWidths[key] = width
+            return width
+        }
+        return ceil((actual + reserved).max() ?? 0)
+    }
+
+    private static func measure(_ text: String, _ font: NSFont) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font]).width
     }
 
     private static func graphWidth(_ segment: TraySegment) -> CGFloat {

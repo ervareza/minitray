@@ -9,6 +9,12 @@
 "Pressure normal" = "Tekanan normal";
 "Pressure elevated" = "Tekanan meningkat";
 "Pressure critical" = "Tekanan kritis";
+"App" = "App";
+"Wired" = "Wired";
+"Comp" = "Komp";
+"Compressed" = "Terkompresi";
+"Cached" = "Cache";
+"Swap" = "Swap";
 "Disk" = "Disk";
 "free" = "kosong";
 "Battery" = "Baterai";

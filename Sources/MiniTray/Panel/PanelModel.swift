@@ -5,6 +5,7 @@ import MiniTrayCore
 final class PanelModel: ObservableObject {
     @Published var snapshot: MetricsSnapshot = .empty
     @Published var settings: AppSettings
+    @Published var isDarkGlass: Bool = false
 
     init(settings: AppSettings) {
         self.settings = settings

@@ -5,18 +5,20 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var store: SettingsStore
     @ObservedObject var model: PanelModel
+    @ObservedObject var theme: ThemeObserver
     @AppStorage("settings.lastTab") private var tab = "general"
 
     /// Checked once per window: the panel snapshot only holds metrics currently on screen.
     private let hasBattery = BatteryReader().sample() != nil
     private let hasTemperature = TemperatureReader().celsius() != nil
+    private let generalState = GeneralTabState()
 
     var body: some View {
         TabView(selection: $tab) {
-            GeneralTab(store: store)
+            GeneralTab(store: store, state: generalState)
                 .tabItem { Label(L("General"), systemImage: "gearshape") }
                 .tag("general")
-            TrayTab(store: store, model: model, hasBattery: hasBattery, hasTemperature: hasTemperature)
+            TrayTab(store: store, model: model, theme: theme, hasBattery: hasBattery, hasTemperature: hasTemperature)
                 .tabItem { Label(L("Tray"), systemImage: "menubar.rectangle") }
                 .tag("tray")
             PanelTab(store: store)
@@ -27,6 +29,7 @@ struct SettingsView: View {
                 .tag("about")
         }
         .frame(width: 480, height: 440)
+        .preferredColorScheme(theme.colorScheme)
     }
 }
 

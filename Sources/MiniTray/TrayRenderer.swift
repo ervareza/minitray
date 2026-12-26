@@ -8,6 +8,7 @@ enum TrayRenderer {
     private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
     private static let inlineFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     private static let symbolConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        .applying(NSImage.SymbolConfiguration(paletteColors: [.black]))
     private static let barWidth: CGFloat = 2
     private static let barGap: CGFloat = 1.5
     private static let meterWidth: CGFloat = 6
@@ -15,16 +16,16 @@ enum TrayRenderer {
 
     /// Rendered once into a bitmap: the menu bar redraws the item (and its copy on every display)
     /// many times, and a drawing-handler image would lay the text out again each time.
-    static func image(for segments: [TraySegment]) -> NSImage {
+    static func image(for segments: [TraySegment], scale backingScale: CGFloat? = nil) -> NSImage {
         let height = NSStatusBar.system.thickness
         let widths = segments.map(width)
         let total = widths.reduce(0, +) + spacing * CGFloat(max(segments.count - 1, 0))
         let size = NSSize(width: ceil(max(total, 1)), height: height)
-        let scale = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+        let scale = max(backingScale ?? NSScreen.screens.map(\.backingScaleFactor).max() ?? 2, 1)
         let image = NSImage(size: size)
         image.isTemplate = true
         guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+            bitmapDataPlanes: nil, pixelsWide: Int(ceil(size.width * scale)), pixelsHigh: Int(ceil(size.height * scale)),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         ) else { return image }
@@ -32,14 +33,19 @@ enum TrayRenderer {
         bitmap.size = size
         guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return image }
 
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        var x: CGFloat = 0
-        for (segment, width) in zip(segments, widths) {
-            draw(segment, in: NSRect(x: x, y: 0, width: width, height: height))
-            x += width + spacing
+        // Always draw the monochrome template mask in a fixed light appearance so SF Symbols and
+        // text produce consistent solid alpha regardless of the current system theme.
+        let maskAppearance = NSAppearance(named: .aqua) ?? NSAppearance.currentDrawing()
+        maskAppearance.performAsCurrentDrawingAppearance {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            var x: CGFloat = 0
+            for (segment, width) in zip(segments, widths) {
+                draw(segment, in: NSRect(x: x, y: 0, width: width, height: height))
+                x += width + spacing
+            }
+            NSGraphicsContext.restoreGraphicsState()
         }
-        NSGraphicsContext.restoreGraphicsState()
 
         image.addRepresentation(bitmap)
         return image

@@ -5,12 +5,14 @@ import MiniTraySystem
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = SettingsStore()
+    let theme = ThemeObserver()
     private(set) var latestSnapshot = MetricsSnapshot.empty
 
     private let sampler = Sampler(source: SystemMetricsSource())
     private var statusItem: StatusItemController!
     private var panel: PanelController!
     private var settingsWindow: SettingsWindowController?
+    private var settingsOpen = false
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -19,8 +21,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(store: store) { [weak self] button in
             self?.statusItemClicked(button)
         }
-        panel = PanelController(store: store, sampler: sampler) { [weak self] in
-            self?.openSettings()
+        statusItem.onAppearanceChange = { [weak self] in
+            self?.panel.applyTheme()
+        }
+        panel = PanelController(
+            store: store,
+            sampler: sampler,
+            theme: theme,
+            onOpenSettings: { [weak self] in self?.openSettings() },
+            onClose: { [weak self] in self?.applyDemand() }
+        )
+        theme.onChange = { [weak self] in
+            self?.themeChanged()
         }
         sampler.onSnapshot = { [weak self] snapshot in
             self?.received(snapshot)
@@ -42,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
+            self.theme.refresh()
             self.sampler.start(interval: self.store.settings.interval)
         }
 
@@ -59,6 +72,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var lastInterval: SampleInterval?
 
+    private func themeChanged() {
+        statusItem.refreshAppearance()
+        panel.applyTheme()
+        settingsWindow?.applyTheme()
+    }
+
     private func settingsChanged() {
         applyDemand()
         if lastInterval != store.settings.interval {
@@ -71,7 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyDemand() {
         lastInterval = lastInterval ?? store.settings.interval
-        sampler.setDemand(trayMetrics: Set(store.settings.enabledTrayMetrics), panelOpen: panel?.isOpen ?? false)
+        sampler.setDemand(
+            trayMetrics: Set(store.settings.enabledTrayMetrics),
+            panelOpen: panel?.isOpen ?? false,
+            settingsOpen: settingsOpen
+        )
     }
 
     private func received(_ snapshot: MetricsSnapshot) {
@@ -86,7 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openSettings() {
         if settingsWindow == nil {
-            settingsWindow = SettingsWindowController(store: store, model: panel.model)
+            settingsWindow = SettingsWindowController(store: store, model: panel.model, theme: theme) { [weak self] isOpen in
+                guard let self else { return }
+                self.settingsOpen = isOpen
+                self.applyDemand()
+            }
         }
         settingsWindow?.show()
     }

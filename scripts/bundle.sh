@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.2.0}"
 ARCHS="${ARCHS:-arm64 x86_64}"
 BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 APP=dist/MiniTray.app
@@ -15,9 +15,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 binaries=()
 for arch in $ARCHS; do
   swift build -c release --triple "$arch-apple-macosx13.0"
-  binaries+=(".build/$arch-apple-macosx/release/MiniTray")
+  bin_dir="$(swift build -c release --triple "$arch-apple-macosx13.0" --show-bin-path)"
+  staged="dist/.MiniTray-$arch"
+  cp "$bin_dir/MiniTray" "$staged"
+  binaries+=("$staged")
 done
 lipo -create "${binaries[@]}" -output "$APP/Contents/MacOS/MiniTray"
+rm -f "${binaries[@]}"
 
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
 cp -R Resources/*.lproj "$APP/Contents/Resources/"

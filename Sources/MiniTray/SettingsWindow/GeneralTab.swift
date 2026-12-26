@@ -1,17 +1,22 @@
 import AppKit
+import Combine
 import MiniTrayCore
 import SwiftUI
 
+final class GeneralTabState: ObservableObject {
+    @Published var launchAtLogin = LoginItem.isEnabled
+    @Published var loginNeedsHelp = false
+    @Published var languageChanged = false
+}
+
 struct GeneralTab: View {
     @ObservedObject var store: SettingsStore
-    @State private var launchAtLogin = LoginItem.isEnabled
-    @State private var loginNeedsHelp = false
-    @State private var languageChanged = false
+    @ObservedObject var state: GeneralTabState
 
     var body: some View {
         Form {
-            Toggle(L("Launch at login"), isOn: Binding(get: { launchAtLogin }, set: setLaunchAtLogin))
-            if loginNeedsHelp {
+            Toggle(L("Launch at login"), isOn: Binding(get: { state.launchAtLogin }, set: setLaunchAtLogin))
+            if state.loginNeedsHelp {
                 Text(L("Open System Settings → General → Login Items and add MiniTray."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -27,7 +32,7 @@ struct GeneralTab: View {
                 Text("English").tag(AppLanguage.en)
                 Text("Bahasa Indonesia").tag(AppLanguage.id)
             }
-            if languageChanged {
+            if state.languageChanged {
                 Button(L("Restart MiniTray"), action: relaunch)
             }
         }
@@ -40,8 +45,8 @@ struct GeneralTab: View {
         } catch {
             NSLog("MiniTray: login item change failed: \(error)")
         }
-        launchAtLogin = LoginItem.isEnabled
-        loginNeedsHelp = on && !launchAtLogin
+        state.launchAtLogin = LoginItem.isEnabled
+        state.loginNeedsHelp = on && !state.launchAtLogin
     }
 
     private func setLanguage(_ language: AppLanguage) {
@@ -52,7 +57,7 @@ struct GeneralTab: View {
         } else {
             UserDefaults.standard.set([language.rawValue], forKey: "AppleLanguages")
         }
-        languageChanged = true
+        state.languageChanged = true
     }
 
     private func relaunch() {

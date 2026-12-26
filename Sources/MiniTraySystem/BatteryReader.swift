@@ -37,10 +37,17 @@ public final class BatteryReader {
         func int(_ key: String) -> Int? {
             IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int
         }
-        let maximum = int("AppleRawMaxCapacity") ?? int("MaxCapacity")
+        let batteryData = IORegistryEntryCreateCFProperty(service, "BatteryData" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? [String: Any]
+        func dataInt(_ key: String) -> Int? {
+            (batteryData?[key] as? NSNumber)?.intValue
+        }
+
+        let maximum = int("AppleRawMaxCapacity") ?? dataInt("NominalChargeCapacity") ?? dataInt("FullChargeCapacity") ?? int("MaxCapacity")
+        let design = int("DesignCapacity") ?? dataInt("DesignCapacity")
         var health: Int?
-        if let maximum, let design = int("DesignCapacity"), design > 0 {
-            health = Int((Double(maximum) / Double(design) * 100).rounded())
+        if let maximum, let design, design > 0 {
+            health = min(100, Int((Double(maximum) / Double(design) * 100).rounded()))
         }
         return (health, int("CycleCount"))
     }

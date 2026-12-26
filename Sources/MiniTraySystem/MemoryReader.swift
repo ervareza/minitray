@@ -5,8 +5,20 @@ import Foundation
 public final class MemoryReader {
     private let host = mach_host_self()
     private let total = ProcessInfo.processInfo.physicalMemory
+    private let pageSize: UInt64
 
-    public init() {}
+    public init() {
+        if vm_kernel_page_size > 0 {
+            self.pageSize = UInt64(vm_kernel_page_size)
+        } else {
+            var size: vm_size_t = 0
+            if host_page_size(mach_host_self(), &size) == KERN_SUCCESS, size > 0 {
+                self.pageSize = UInt64(size)
+            } else {
+                self.pageSize = UInt64(vm_page_size)
+            }
+        }
+    }
 
     public func sample() -> MemorySample? {
         var stats = vm_statistics64()
@@ -18,11 +30,36 @@ public final class MemoryReader {
         }
         guard result == KERN_SUCCESS else { return nil }
         let internalPages = UInt64(stats.internal_page_count)
-        let purgeable = UInt64(stats.purgeable_count)
-        let appPages = internalPages > purgeable ? internalPages - purgeable : 0
-        let pages = appPages + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)
-        let used = pages * UInt64(vm_kernel_page_size)
+        let purgeablePages = UInt64(stats.purgeable_count)
+        let appPages = internalPages > purgeablePages ? internalPages - purgeablePages : 0
+        let wiredPages = UInt64(stats.wire_count)
+        let compressedPages = UInt64(stats.compressor_page_count)
+        let cachedPages = UInt64(stats.external_page_count) + purgeablePages
+
+        let appBytes = appPages * pageSize
+        let wiredBytes = wiredPages * pageSize
+        let compressedBytes = compressedPages * pageSize
+        let cachedBytes = cachedPages * pageSize
+        let usedBytes = min(appBytes + wiredBytes + compressedBytes, total)
+        let swapUsedBytes = Self.swapUsedBytes()
         let pressure = sysctlInt("kern.memorystatus_vm_pressure_level").flatMap(MemoryPressure.init(rawValue:)) ?? .normal
-        return MemorySample(usedBytes: min(used, total), totalBytes: total, pressure: pressure)
+
+        return MemorySample(
+            usedBytes: usedBytes,
+            totalBytes: total,
+            pressure: pressure,
+            appBytes: appBytes,
+            wiredBytes: wiredBytes,
+            compressedBytes: compressedBytes,
+            cachedBytes: cachedBytes,
+            swapUsedBytes: swapUsedBytes
+        )
+    }
+
+    private static func swapUsedBytes() -> UInt64 {
+        var swap = xsw_usage()
+        var size = MemoryLayout<xsw_usage>.size
+        guard sysctlbyname("vm.swapusage", &swap, &size, nil, 0) == 0 else { return 0 }
+        return swap.xsu_used
     }
 }

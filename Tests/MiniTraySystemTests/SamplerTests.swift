@@ -43,6 +43,15 @@ private final class FakeSource: MetricsSource {
     #expect(fake.calls.last?.includeTopApps == true)
 }
 
+@Test func openSettingsReadsAllMetricsWithoutTopApps() {
+    let fake = FakeSource()
+    let s = Sampler(source: fake, clock: { 0 })
+    s.setDemand(trayMetrics: [.cpu], panelOpen: false, settingsOpen: true)
+    s.tick()
+    #expect(fake.calls.last?.metrics == Set(Metric.allCases))
+    #expect(fake.calls.last?.includeTopApps == false)
+}
+
 @Test func historyIsCapped() {
     let fake = FakeSource()
     let s = Sampler(source: fake, clock: { 0 })

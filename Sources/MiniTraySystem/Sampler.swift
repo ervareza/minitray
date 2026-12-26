@@ -47,12 +47,15 @@ public final class Sampler {
         timer = nil
     }
 
-    public func setDemand(trayMetrics: Set<Metric>, panelOpen: Bool) {
+    public func setDemand(trayMetrics: Set<Metric>, panelOpen: Bool, settingsOpen: Bool = false) {
         lock.lock()
-        metrics = panelOpen ? Set(Metric.allCases) : trayMetrics
+        let previousMetrics = metrics
+        let nextMetrics = (panelOpen || settingsOpen) ? Set(Metric.allCases) : trayMetrics
+        metrics = nextMetrics
         includeTopApps = panelOpen
+        let needsImmediateTick = panelOpen || !nextMetrics.isSubset(of: previousMetrics)
         lock.unlock()
-        if panelOpen, timer != nil {
+        if needsImmediateTick, timer != nil {
             queue.async { [weak self] in self?.tick() }
         }
     }

@@ -45,17 +45,23 @@ public enum ProcessList {
 
     /// Groups processes per app (helpers by bundle path, XPC services such as WebKit by their
     /// responsible process) and returns the heaviest by CPU, then memory.
-    public static func topApps(rows: [PSRow], responsiblePID: (Int32) -> Int32?, limit: Int) -> [AppUsage] {
+    /// `memoryBytes` may return a process's physical memory footprint (as shown by Activity Monitor);
+    /// when nil, falls back to `rssKB * 1024`.
+    public static func topApps(rows: [PSRow],
+                               responsiblePID: (Int32) -> Int32?,
+                               memoryBytes: (Int32) -> UInt64? = { _ in nil },
+                               limit: Int) -> [AppUsage] {
         let byPID = Dictionary(rows.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         var totals: [String: (cpu: Double, memory: UInt64)] = [:]
         for row in rows {
             var owner = row
-            if let responsible = responsiblePID(row.pid), responsible != row.pid, let parent = byPID[responsible] {
+            if let responsible = responsiblePID(row.pid), responsible > 1, responsible != row.pid, let parent = byPID[responsible] {
                 owner = parent
             }
             let name = appName(forPath: owner.path)
+            let memory = memoryBytes(row.pid) ?? (row.rssKB * 1024)
             let current = totals[name] ?? (0, 0)
-            totals[name] = (current.cpu + row.cpuPercent, current.memory + row.rssKB * 1024)
+            totals[name] = (current.cpu + row.cpuPercent, current.memory + memory)
         }
         return totals
             .map { AppUsage(name: $0.key, cpuPercent: ($0.value.cpu * 10).rounded() / 10, memoryBytes: $0.value.memory) }

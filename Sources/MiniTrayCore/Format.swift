@@ -17,6 +17,29 @@ public enum Format {
         return "\(number) \(unit)"
     }
 
+    /// Memory size in binary units (base 1024), keeping one decimal place for GB/TB values
+    /// (e.g. `10.5 GB` instead of rounding to `11 GB` on 16 GB+ Macs) while dropping `.0`.
+    public static func memory(_ bytes: UInt64, compact: Bool = false) -> String {
+        let units = compact ? ["B", "K", "M", "G", "T"] : ["B", "KB", "MB", "GB", "TB"]
+        var v = max(Double(bytes), 0)
+        var index = 0
+        while index < units.count - 1 {
+            let keepDecimal = index >= 3
+            let rounded = keepDecimal ? (v * 10).rounded() / 10 : number(v).1
+            if rounded < 1000 { break }
+            v /= 1024
+            index += 1
+        }
+        let text: String
+        if index >= 3 {
+            let r = (v * 10).rounded() / 10
+            text = r == r.rounded() ? "\(Int(r))" : String(format: "%.1f", r)
+        } else {
+            text = number(v).0
+        }
+        return compact ? "\(text)\(units[index])" : "\(text) \(units[index])"
+    }
+
     public static func percent(_ fraction: Double) -> String {
         let clamped = min(max(fraction, 0), 1)
         return "\(Int((clamped * 100).rounded()))%"

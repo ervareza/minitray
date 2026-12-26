@@ -22,6 +22,14 @@ import Testing
     #expect(Format.bytes(5_261_334_938, binary: true) == "4.9 GB")
 }
 
+@Test func memoryFormattingKeepsDecimalAboveTenGB() {
+    #expect(Format.memory(11_301_132_697) == "10.5 GB")
+    #expect(Format.memory(17_179_869_184) == "16 GB")
+    #expect(Format.memory(536_870_912) == "512 MB")
+    #expect(Format.memory(7_623_566_950, compact: true) == "7.1G")
+    #expect(Format.memory(2_147_483_648, compact: true) == "2G")
+}
+
 @Test func percentClamps() {
     #expect(Format.percent(0.123) == "12%")
     #expect(Format.percent(1.2) == "100%")

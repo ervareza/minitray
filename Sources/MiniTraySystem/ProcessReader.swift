@@ -32,9 +32,27 @@ public final class ProcessReader {
         guard process.terminationStatus == 0, let output = String(data: data, encoding: .utf8) else { return [] }
 
         let responsible = self.responsible
-        return ProcessList.topApps(rows: ProcessList.parse(output), responsiblePID: { pid in
-            guard let owner = responsible?(pid), owner > 0 else { return nil }
-            return owner
-        }, limit: limit)
+        return ProcessList.topApps(
+            rows: ProcessList.parse(output),
+            responsiblePID: { pid in
+                guard let owner = responsible?(pid), owner > 0 else { return nil }
+                return owner
+            },
+            memoryBytes: Self.physFootprint(pid:),
+            limit: limit
+        )
+    }
+
+    /// Physical memory footprint (`ri_phys_footprint`), matching Activity Monitor's Memory column.
+    /// Returns nil when the process belongs to another user (e.g. WindowServer), so the caller falls back to RSS.
+    private static func physFootprint(pid: Int32) -> UInt64? {
+        var info = rusage_info_v4()
+        let result = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+            }
+        }
+        guard result == 0 else { return nil }
+        return info.ri_phys_footprint
     }
 }

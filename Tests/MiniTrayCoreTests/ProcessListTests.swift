@@ -39,3 +39,18 @@ garbage line
     let apps = ProcessList.topApps(rows: rows, responsiblePID: { _ in nil }, limit: 10)
     #expect(apps.contains { $0.name == "com.apple.WebKit.WebContent" })
 }
+
+@Test func prefersPhysicalFootprintWhenAvailable() {
+    let rows = ProcessList.parse(sample)
+    let footprints: [Int32: UInt64] = [5716: 120_000_000, 5572: 40_000_000]
+    let apps = ProcessList.topApps(
+        rows: rows,
+        responsiblePID: { _ in nil },
+        memoryBytes: { footprints[$0] },
+        limit: 10
+    )
+    let claude = apps.first { $0.name == "Claude" }
+    let windowServer = apps.first { $0.name == "WindowServer" }
+    #expect(claude?.memoryBytes == 160_000_000)
+    #expect(windowServer?.memoryBytes == 28816 * 1024)
+}

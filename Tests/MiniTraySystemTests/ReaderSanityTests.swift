@@ -15,6 +15,8 @@ import Testing
     let s = try #require(MemoryReader().sample())
     #expect(s.totalBytes == ProcessInfo.processInfo.physicalMemory)
     #expect(s.usedBytes > 0 && s.usedBytes <= s.totalBytes)
+    #expect(s.appBytes > 0 && s.wiredBytes > 0)
+    #expect(s.usedBytes == min(s.appBytes + s.wiredBytes + s.compressedBytes, s.totalBytes))
 }
 
 @Test func networkReaderNeverNegative() {

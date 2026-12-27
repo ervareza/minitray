@@ -2,16 +2,16 @@
 
 A very lightweight system monitor for the macOS menu bar. Network speed, CPU, memory, disk, battery and chip temperature, drawn like the system's own icons and following your theme: dark or light, Liquid Glass Clear or Tinted.
 
-![MiniTray panel](docs/screenshot.png)
+<img src="docs/screenshot.png" alt="MiniTray Control Center Liquid Glass panel" width="460" />
 
 ## Features
 
 - **Menu bar:** choose which numbers to show (network, CPU, memory, disk, battery, chip temperature), their order, and a style per number: text, graph, line or icon.
-- **Panel:** Control Center-style floating Liquid Glass panel on macOS 26+ (vibrant material on macOS 13–25) with live network speed and smooth sparkline, today's network total, CPU per core type, Activity Monitor-matched memory (`App`, `Wired`, `Compressed`, `Swap`) and memory pressure, disk space and throughput, battery health and cycles, and top apps with per-app physical memory footprint (`phys_footprint`, system processes included).
+- **Panel:** macOS Control Center-style floating Liquid Glass panel on macOS 26/27 (vibrant material on macOS 13–25) with native Control Center open/close spring animation, menu bar highlight pill, blue-and-white icon badges, live network speed and smooth sparkline, today's network total, CPU per core type, Activity Monitor-matched memory (`App`, `Wired`, `Compressed`, `Swap`) and memory pressure, disk space and throughput, battery health and cycles, and top apps with per-app physical memory footprint (`phys_footprint`, system processes included).
 - **Theme-aware:** automatically adapts to Light and Dark mode, dark/light menu bar appearance, and Liquid Glass without needing a manual click or reopen.
 - **Settings window:** live preview, drag to reorder, launch at login, update interval (1, 2 or 5 seconds), English or Bahasa Indonesia.
 - Native Swift and AppKit, no Electron, no web view, no third-party dependencies.
-- Runs on macOS 13 Ventura or later, on Apple Silicon and Intel. Liquid Glass on macOS 26.
+- Runs on macOS 13 Ventura or later, on Apple Silicon and Intel. Native Liquid Glass on macOS 26 and 27.
 
 ## Install
 

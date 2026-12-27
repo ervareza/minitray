@@ -9,6 +9,8 @@ final class StatusItemController: NSObject {
     var onAppearanceChange: (() -> Void)?
     private var lastSegments: [TraySegment]?
     private var lastSnapshot = MetricsSnapshot.empty
+    private var lastAppearanceName: NSAppearance.Name?
+    private var isHighlighted = false
     private var appearanceObservation: NSKeyValueObservation?
     private var screenObserver: NSObjectProtocol?
 
@@ -24,10 +26,14 @@ final class StatusItemController: NSObject {
             button.target = self
             button.action = #selector(clicked(_:))
             button.setAccessibilityLabel("MiniTray")
-            appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            lastAppearanceName = button.effectiveAppearance.name
+            appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] button, _ in
+                let newName = button.effectiveAppearance.name
                 DispatchQueue.main.async {
-                    self?.refreshAppearance()
-                    self?.onAppearanceChange?()
+                    guard let self, newName != self.lastAppearanceName else { return }
+                    self.lastAppearanceName = newName
+                    self.refreshAppearance()
+                    self.onAppearanceChange?()
                 }
             }
         }
@@ -58,17 +64,31 @@ final class StatusItemController: NSObject {
         render(snapshot: lastSnapshot, force: true)
     }
 
+    /// Shows or hides the native menu bar selection capsule while the panel is open,
+    /// matching Apple's Control Center menu bar item highlight behavior.
+    func setHighlighted(_ highlighted: Bool) {
+        isHighlighted = highlighted
+        item.button?.highlight(highlighted)
+        if highlighted {
+            // Re-assert after the current mouse-up tracking cycle finishes so AppKit does not clear it.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isHighlighted else { return }
+                self.item.button?.highlight(true)
+            }
+        }
+    }
+
     private func render(snapshot: MetricsSnapshot, force: Bool) {
         let segments = TrayLayout.segments(settings: store.settings, snapshot: snapshot)
         guard force || segments != lastSegments else { return }
         lastSegments = segments
         guard let button = item.button else { return }
+        lastAppearanceName = button.effectiveAppearance.name
         let image = TrayRenderer.image(for: segments, scale: button.window?.backingScaleFactor)
-        if force {
-            button.image = nil
-        }
         button.image = image
-        button.needsLayout = true
+        if isHighlighted {
+            button.highlight(true)
+        }
         button.needsDisplay = true
     }
 

@@ -3,6 +3,18 @@ import MiniTrayCore
 import MiniTraySystem
 import SwiftUI
 
+/// Shared layout geometry between `PanelView` and `PanelController` (Apple Control Center margins).
+enum PanelLayout {
+    static let contentWidth: CGFloat = 296
+    static let topPadding: CGFloat = 13
+    static let trailingPadding: CGFloat = 15
+    /// Extra transparent breathing room so Liquid Glass card shadows fade smoothly to zero
+    /// instead of clipping into a hard rectangular edge against the panel bounds.
+    static let leadingShadowPadding: CGFloat = 48
+    static let bottomShadowPadding: CGFloat = 48
+    static let totalWidth: CGFloat = leadingShadowPadding + contentWidth + trailingPadding
+}
+
 struct PanelView: View {
     @ObservedObject var model: PanelModel
     @ObservedObject var theme: ThemeObserver
@@ -11,20 +23,14 @@ struct PanelView: View {
     private var snapshot: MetricsSnapshot { model.snapshot }
 
     var body: some View {
-        Group {
-            if #available(macOS 26.0, *) {
-                GlassEffectContainer(spacing: 12) {
-                    panelStack
-                }
-            } else {
-                panelStack
-            }
-        }
-        .preferredColorScheme(model.isDarkGlass ? .dark : .light)
-        .padding(.top, 12)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
-        .frame(width: 320)
+        panelStack
+            .frame(width: PanelLayout.contentWidth)
+            .padding(.top, PanelLayout.topPadding)
+            .padding(.trailing, PanelLayout.trailingPadding)
+            .padding(.leading, PanelLayout.leadingShadowPadding)
+            .padding(.bottom, PanelLayout.bottomShadowPadding)
+            .frame(width: PanelLayout.totalWidth)
+            .environment(\.colorScheme, .dark)
     }
 
     private var panelStack: some View {
@@ -48,7 +54,7 @@ struct PanelView: View {
 
     private var gridTiles: [PanelTile] {
         [.cpu, .memory, .disk, .battery].filter { tile in
-            shows(tile) && (tile != .battery || snapshot.battery != nil)
+            shows(tile) && (tile != .battery || model.hasBattery)
         }
     }
 
@@ -65,106 +71,183 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            if shows(.temperature), let celsius = snapshot.temperatureCelsius {
-                Label("\(L("Chip")) \(Format.temperature(celsius))C", systemImage: "thermometer.medium")
+            if shows(.temperature), model.hasTemperature {
+                let tempText = snapshot.temperatureCelsius.map { "\(Format.temperature($0))C" } ?? Format.placeholder
+                Label("\(L("Chip")) \(tempText)", systemImage: "thermometer.medium")
                     .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.primary.opacity(0.78))
+                    .foregroundStyle(Color.white.opacity(0.86))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6.5)
-                    .modifier(GlassPillModifier(interactive: false))
+                    .background { ControlCenterGlass(cornerRadius: nil, interactive: false) }
             }
             Spacer(minLength: 4)
             Button(action: onOpenSettings) {
                 Label(L("Settings"), systemImage: "gearshape")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.86))
+                    .foregroundStyle(Color.white.opacity(0.92))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6.5)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .modifier(GlassPillModifier(interactive: true))
+            .background { ControlCenterGlass(cornerRadius: nil, interactive: true) }
 
             Button {
                 NSApp.terminate(nil)
             } label: {
                 Label(L("Quit"), systemImage: "power")
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.86))
+                    .foregroundStyle(Color.white.opacity(0.92))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6.5)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .modifier(GlassPillModifier(interactive: true))
+            .background { ControlCenterGlass(cornerRadius: nil, interactive: true) }
         }
         .padding(.top, 4)
     }
 }
 
-// MARK: - Palette & Glass Surfaces
+// MARK: - Control Center Palette & Native Liquid Glass
 
-/// Muted, glass-friendly tints inspired by macOS Control Center & Liquid Glass design conventions:
-/// colour identifies each module quietly instead of fighting the translucent glass surface.
-private enum PanelPalette {
-    static let network = Color(hue: 0.58, saturation: 0.68, brightness: 0.96)
-    static let upload = Color(hue: 0.08, saturation: 0.72, brightness: 0.96)
-    static let cpu = Color(hue: 0.56, saturation: 0.62, brightness: 0.94)
-    static let memory = Color(hue: 0.75, saturation: 0.52, brightness: 0.94)
-    static let disk = Color(hue: 0.50, saturation: 0.58, brightness: 0.88)
-    static let battery = Color(hue: 0.37, saturation: 0.64, brightness: 0.88)
-    static let apps = Color(hue: 0.09, saturation: 0.62, brightness: 0.94)
-
-    static let calm = Color(hue: 0.37, saturation: 0.64, brightness: 0.86)
-    static let elevatedDark = Color(hue: 0.11, saturation: 0.76, brightness: 0.95)
-    static let elevatedLight = Color(hue: 0.08, saturation: 0.84, brightness: 0.88)
-    static let critical = Color(hue: 0.0, saturation: 0.72, brightness: 0.94)
+/// Strict Apple Control Center palette: pure white + macOS system blue (accent) only —
+/// no rainbow badges or neon green bars. Warning colors appear only on real pressure/high load.
+private enum ControlCenterPalette {
+    static let accentBlue = Color(nsColor: .systemBlue)
+    static let textPrimary = Color.white
+    static let textSecondary = Color.white.opacity(0.74)
+    static let textTertiary = Color.white.opacity(0.58)
+    static let track = Color.white.opacity(0.24)
+    static let barNormal = Color.white
+    static let warning = Color(nsColor: .systemYellow)
+    static let critical = Color(nsColor: .systemRed)
 }
 
-private struct GlassCardModifier: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-    private let cornerRadius: CGFloat = 24
+/// Native macOS 26+ `NSGlassEffectView` using Apple's Control Center glass variant (`_variant = 9`)
+/// when available, degrading cleanly to public glass and macOS 13–25 `NSVisualEffectView`.
+private struct ControlCenterGlass: NSViewRepresentable {
+    /// Fixed continuous corner radius; `nil` renders a dynamic Capsule (`height / 2`).
+    let cornerRadius: CGFloat?
+    let interactive: Bool
 
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    func makeNSView(context: Context) -> NSView {
         if #available(macOS 26.0, *) {
-            // Regular Liquid Glass matches Apple Control Center's soft frosted diffusion and crisp
-            // specular edge rim without clear-glass lensing distortion over text behind the card.
-            content
-                .glassEffect(.regular, in: shape)
-        } else {
-            content
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(
-                    shape.strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10),
-                        lineWidth: 0.75
-                    )
-                )
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.14), radius: 10, y: 4)
+            return ControlCenterGlassNSView(fixedRadius: cornerRadius, interactive: interactive)
+        }
+        return FallbackGlassNSView(fixedRadius: cornerRadius)
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if #available(macOS 26.0, *), let view = nsView as? ControlCenterGlassNSView {
+            view.fixedRadius = cornerRadius
+            view.applyRadius()
+        } else if let view = nsView as? FallbackGlassNSView {
+            view.fixedRadius = cornerRadius
+            view.applyRadius()
         }
     }
 }
 
-private struct GlassPillModifier: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-    let interactive: Bool
+@available(macOS 26.0, *)
+private final class ControlCenterGlassNSView: NSGlassEffectView {
+    private static let backdropGroup = "MiniTrayControlCenter"
+    private static let isMacOS26 = ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
 
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content
-                .glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
-        } else {
-            content
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(
-                    Capsule().strokeBorder(
-                        colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10),
-                        lineWidth: 0.75
-                    )
-                )
-                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.12), radius: 8, y: 3)
+    var fixedRadius: CGFloat?
+    private let interactive: Bool
+
+    init(fixedRadius: CGFloat?, interactive: Bool) {
+        self.fixedRadius = fixedRadius
+        self.interactive = interactive
+        super.init(frame: .zero)
+        // Set initial cornerRadius immediately so the very first frame never draws a square backdrop.
+        cornerRadius = fixedRadius ?? 14
+        applyControlCenterParameters()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { return }
+        applyControlCenterParameters()
+        applyRadius()
+    }
+
+    override func layout() {
+        super.layout()
+        applyRadius()
+    }
+
+    func applyRadius() {
+        let target = fixedRadius ?? max(bounds.height / 2, 1)
+        if abs(cornerRadius - target) > 0.1 {
+            cornerRadius = target
         }
+    }
+
+    /// Configures `NSGlassEffectView` with the same filter parameters as Apple's `_Glass.controlCenter`
+    /// on macOS 27 (and calibrated 35% black tint on macOS 26 so white pages stay #BDBDBD silver):
+    /// - `style = .regular`, `_variant = 9` (Control Center blur & specular rim)
+    /// - `_adaptiveAppearance = 0` (automatic), `_scrimState = 0`, `_subduedState = 0`
+    /// - `_useReducedShadowRadius = true` (clean tight shadow without rectangular clipping)
+    /// - `_contentLensing = 0` + shared `_backdropGroupName` (never refracts sibling bars/borders inside cards)
+    private func applyControlCenterParameters() {
+        style = .regular
+        tintColor = Self.isMacOS26 ? NSColor(calibratedWhite: 0, alpha: 0.35) : nil
+
+        let options: [(String, Any)] = [
+            ("_variant", 9),
+            ("_scrimState", 0),
+            ("_subduedState", 0),
+            ("_adaptiveAppearance", 0),
+            ("_useReducedShadowRadius", true),
+            ("_contentLensing", 0),
+            ("_backdropGroupName", Self.backdropGroup),
+        ]
+        for (key, value) in options {
+            let selector = NSSelectorFromString("set\(key):")
+            if responds(to: selector) {
+                setValue(value, forKey: key)
+            }
+        }
+        if interactive {
+            let interactiveSelector = NSSelectorFromString("setEffectIsInteractive:")
+            if responds(to: interactiveSelector) {
+                setValue(true, forKey: "effectIsInteractive")
+            }
+        }
+    }
+}
+
+private final class FallbackGlassNSView: NSVisualEffectView {
+    var fixedRadius: CGFloat?
+
+    init(fixedRadius: CGFloat?) {
+        self.fixedRadius = fixedRadius
+        super.init(frame: .zero)
+        material = .hudWindow
+        blendingMode = .behindWindow
+        state = .active
+        wantsLayer = true
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        layer?.borderWidth = 0.75
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        applyRadius()
+    }
+
+    func applyRadius() {
+        layer?.cornerRadius = fixedRadius ?? (bounds.height / 2)
     }
 }
 
@@ -178,20 +261,26 @@ private struct NumericTextModifier: ViewModifier {
     }
 }
 
-// MARK: - Shared Components
+// MARK: - Shared Control Center Components
 
-private struct IconBadge: View {
+/// Circular icon badge matching macOS Control Center:
+/// - `.active`: solid white circle with macOS system blue icon (like Wi-Fi, Bluetooth, AirDrop).
+/// - `.neutral`: translucent white circle with pure white icon (like Focus, AirPlay).
+private struct ControlIconBadge: View {
+    enum Style { case active, neutral }
+
     let symbol: String
-    let tint: Color
+    let size: CGFloat
+    var style: Style = .active
 
     var body: some View {
         Circle()
-            .fill(tint.opacity(0.22))
-            .frame(width: 22, height: 22)
+            .fill(style == .active ? Color.white : Color.white.opacity(0.22))
+            .frame(width: size, height: size)
             .overlay {
                 Image(systemName: symbol)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(tint)
+                    .font(.system(size: size * 0.48, weight: .semibold))
+                    .foregroundStyle(style == .active ? ControlCenterPalette.accentBlue : Color.white)
             }
             .accessibilityHidden(true)
     }
@@ -200,32 +289,32 @@ private struct IconBadge: View {
 private struct Tile<Content: View>: View {
     let title: String
     let symbol: String
-    let tint: Color
+    var badgeStyle: ControlIconBadge.Style = .active
     var trailing: String?
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                IconBadge(symbol: symbol, tint: tint)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                ControlIconBadge(symbol: symbol, size: 28, style: badgeStyle)
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(0.84))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(ControlCenterPalette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let trailing {
                     Text(trailing)
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(ControlCenterPalette.textSecondary)
                         .lineLimit(1)
                 }
             }
             content
         }
         .padding(.horizontal, 13)
-        .padding(.vertical, 10.5)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .modifier(GlassCardModifier())
+        .background { ControlCenterGlass(cornerRadius: 26, interactive: false) }
     }
 }
 
@@ -237,11 +326,12 @@ private struct BigValue: View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(value)
                 .font(.system(size: 19, weight: .semibold).monospacedDigit())
+                .foregroundStyle(ControlCenterPalette.textPrimary)
                 .modifier(NumericTextModifier())
             if let unit {
                 Text(unit)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ControlCenterPalette.textSecondary)
             }
         }
         .lineLimit(1)
@@ -249,8 +339,8 @@ private struct BigValue: View {
     }
 }
 
+/// Control Center-style pill bar (white fill on translucent white track, like Display & Sound sliders).
 private struct UsageBar: View {
-    @Environment(\.colorScheme) private var colorScheme
     let fraction: Double
     let color: Color
 
@@ -258,17 +348,17 @@ private struct UsageBar: View {
         GeometryReader { geometry in
             let clamped = min(max(fraction, 0), 1)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.11))
+                Capsule().fill(ControlCenterPalette.track)
                 Capsule()
                     .fill(color)
-                    .frame(width: max(clamped > 0 ? 5 : 0, geometry.size.width * clamped))
+                    .frame(width: max(clamped > 0 ? 6 : 0, geometry.size.width * clamped))
             }
         }
-        .frame(height: 5)
+        .frame(height: 6)
     }
 }
 
-/// Smooth quadratic curve with subtle area wash and midpoint reference line, spanning full width.
+/// Smooth full-width quadratic sparkline in pure white + soft translucent blue/white (no rainbow colors).
 private struct NetworkSparkline: View {
     let down: [Double]
     let up: [Double]
@@ -285,27 +375,27 @@ private struct NetworkSparkline: View {
                     path.move(to: CGPoint(x: 0, y: size.height * 0.5))
                     path.addLine(to: CGPoint(x: size.width, y: size.height * 0.5))
                 }
-                .stroke(Color.primary.opacity(0.10), style: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
+                .stroke(Color.white.opacity(0.14), style: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
 
                 if upPts.count > 1 {
                     smoothCurve(upPts)
-                        .stroke(PanelPalette.upload.opacity(0.78), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                        .stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
                 }
 
                 if downPts.count > 1 {
                     filledCurve(downPts, height: size.height)
                         .fill(
                             LinearGradient(
-                                colors: [PanelPalette.network.opacity(0.24), PanelPalette.network.opacity(0.0)],
+                                colors: [Color.white.opacity(0.24), Color.white.opacity(0.0)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
                         )
                     smoothCurve(downPts)
-                        .stroke(PanelPalette.network, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                        .stroke(Color.white, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                     if let last = downPts.last {
                         Circle()
-                            .fill(PanelPalette.network)
+                            .fill(Color.white)
                             .frame(width: 4.5, height: 4.5)
                             .position(last)
                     }
@@ -313,7 +403,6 @@ private struct NetworkSparkline: View {
             }
         }
         .frame(height: 26)
-        .drawingGroup()
     }
 
     private func points(_ values: [Double], peak: Double, in size: CGSize) -> [CGPoint] {
@@ -364,39 +453,58 @@ private struct NetworkTile: View {
         let network = snapshot.network
         let title = network?.displayName ?? L("Network")
         let today = network.map { "\(L("Today")) \(Format.bytes($0.todayBytes, binary: false))" }
-        Tile(title: title, symbol: "wifi", tint: PanelPalette.network, trailing: today) {
-            HStack(alignment: .firstTextBaseline) {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(PanelPalette.network)
-                    BigValue(value: network.map { Format.rate($0.downBytesPerSecond, compact: false) } ?? Format.placeholder)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ControlIconBadge(symbol: "wifi", size: 34, style: .active)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(ControlCenterPalette.textPrimary)
+                    Text(today ?? " ")
+                        .font(.system(size: 11, weight: .regular).monospacedDigit())
+                        .foregroundStyle(ControlCenterPalette.textSecondary)
                 }
-                Spacer()
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(PanelPalette.upload.opacity(0.9))
-                    BigValue(value: network.map { Format.rate($0.upBytesPerSecond, compact: false) } ?? Format.placeholder)
-                        .opacity(0.84)
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 1) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(ControlCenterPalette.textPrimary)
+                        Text(network.map { Format.rate($0.downBytesPerSecond, compact: false) } ?? Format.placeholder)
+                            .font(.system(size: 13.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(ControlCenterPalette.textPrimary)
+                            .modifier(NumericTextModifier())
+                    }
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(ControlCenterPalette.textSecondary)
+                        Text(network.map { Format.rate($0.upBytesPerSecond, compact: false) } ?? Format.placeholder)
+                            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(ControlCenterPalette.textSecondary)
+                            .modifier(NumericTextModifier())
+                    }
                 }
             }
             NetworkSparkline(down: snapshot.downHistory, up: snapshot.upHistory)
         }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background { ControlCenterGlass(cornerRadius: 26, interactive: false) }
     }
 }
 
 private struct CPUTile: View {
-    @Environment(\.colorScheme) private var colorScheme
     let sample: CPUSample?
 
     var body: some View {
-        Tile(title: L("CPU"), symbol: "cpu", tint: PanelPalette.cpu) {
+        Tile(title: L("CPU"), symbol: "cpu", badgeStyle: .active) {
             BigValue(value: sample.map { Format.percent($0.usage) } ?? Format.placeholder)
-            UsageBar(fraction: sample?.usage ?? 0, color: loadColor(sample?.usage ?? 0, colorScheme: colorScheme))
+            UsageBar(fraction: sample?.usage ?? 0, color: loadColor(sample?.usage ?? 0))
             Text(cores)
                 .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ControlCenterPalette.textSecondary)
                 .lineLimit(1)
         }
     }
@@ -412,29 +520,26 @@ private struct CPUTile: View {
 }
 
 private struct MemoryTile: View {
-    @Environment(\.colorScheme) private var colorScheme
     let sample: MemorySample?
 
     var body: some View {
-        Tile(title: L("Memory"), symbol: "memorychip", tint: PanelPalette.memory) {
+        Tile(title: L("Memory"), symbol: "memorychip", badgeStyle: .active) {
             BigValue(value: sample.map { Format.memory($0.usedBytes) } ?? Format.placeholder,
                      unit: sample.map { "/ \(Format.memory($0.totalBytes))" })
             UsageBar(fraction: fraction, color: pressureColor)
             HStack(spacing: 4) {
-                Circle().fill(pressureColor).frame(width: 6, height: 6)
+                Circle().fill(pressureDotColor).frame(width: 5.5, height: 5.5)
                 Text(statusText)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(ControlCenterPalette.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            if let breakdown = breakdownText {
-                Text(breakdown)
-                    .font(.system(size: 9.5).monospacedDigit())
-                    .foregroundStyle(.secondary.opacity(0.82))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.62)
-            }
+            Text(breakdownText ?? " ")
+                .font(.system(size: 9.5).monospacedDigit())
+                .foregroundStyle(ControlCenterPalette.textTertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.62)
         }
         .help(tooltipText)
     }
@@ -446,9 +551,17 @@ private struct MemoryTile: View {
 
     private var pressureColor: Color {
         switch sample?.pressure ?? .normal {
-        case .normal: return PanelPalette.calm
-        case .warning: return colorScheme == .dark ? PanelPalette.elevatedDark : PanelPalette.elevatedLight
-        case .critical: return PanelPalette.critical
+        case .normal: return ControlCenterPalette.barNormal
+        case .warning: return ControlCenterPalette.warning
+        case .critical: return ControlCenterPalette.critical
+        }
+    }
+
+    private var pressureDotColor: Color {
+        switch sample?.pressure ?? .normal {
+        case .normal: return ControlCenterPalette.accentBlue
+        case .warning: return ControlCenterPalette.warning
+        case .critical: return ControlCenterPalette.critical
         }
     }
 
@@ -489,11 +602,11 @@ private struct DiskTile: View {
     let sample: DiskSample?
 
     var body: some View {
-        Tile(title: L("Disk"), symbol: "internaldrive", tint: PanelPalette.disk) {
+        Tile(title: L("Disk"), symbol: "internaldrive", badgeStyle: .active) {
             BigValue(value: sample.map { Format.bytes($0.freeBytes, binary: false) } ?? Format.placeholder, unit: L("free"))
             Text(sample.map { "R \(Format.rate($0.readBytesPerSecond, compact: false)) · W \(Format.rate($0.writeBytesPerSecond, compact: false))" } ?? " ")
                 .font(.system(size: 10.5).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ControlCenterPalette.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
@@ -504,16 +617,16 @@ private struct BatteryTile: View {
     let sample: BatterySample?
 
     var body: some View {
-        Tile(title: L("Battery"), symbol: symbolName, tint: PanelPalette.battery) {
+        Tile(title: L("Battery"), symbol: symbolName, badgeStyle: .active) {
             BigValue(value: sample.map { "\($0.percent)%" } ?? Format.placeholder)
             Text(status)
                 .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ControlCenterPalette.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(health)
                 .font(.system(size: 10.5).monospacedDigit())
-                .foregroundStyle(.secondary.opacity(0.85))
+                .foregroundStyle(ControlCenterPalette.textTertiary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
@@ -552,35 +665,44 @@ private struct TopAppsTile: View {
     let apps: [AppUsage]
 
     var body: some View {
-        Tile(title: L("Top apps"), symbol: "square.stack.3d.up.fill", tint: PanelPalette.apps) {
-            if apps.isEmpty {
-                Text(Format.placeholder)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 4) {
+        Tile(title: L("Top apps"), symbol: "square.stack.3d.up.fill", badgeStyle: .neutral) {
+            VStack(alignment: .leading, spacing: 4) {
+                if apps.isEmpty {
+                    ForEach(0..<5, id: \.self) { index in
+                        if index > 0 {
+                            Divider().overlay(Color.white.opacity(0.16))
+                        }
+                        HStack {
+                            Text(index == 0 ? Format.placeholder : " ")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(ControlCenterPalette.textSecondary)
+                            Spacer()
+                        }
+                    }
+                } else {
                     ForEach(Array(apps.enumerated()), id: \.element.name) { index, app in
                         if index > 0 {
-                            Divider().opacity(0.24)
+                            Divider().overlay(Color.white.opacity(0.16))
                         }
                         HStack(spacing: 6) {
                             Text(app.name)
                                 .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(ControlCenterPalette.textPrimary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Spacer(minLength: 6)
                             Text(Format.memory(app.memoryBytes))
                                 .font(.system(size: 11).monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(ControlCenterPalette.textSecondary)
                             Text(cpuText(app.cpuPercent))
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(.primary.opacity(0.88))
+                                .foregroundStyle(ControlCenterPalette.textPrimary.opacity(0.92))
                                 .frame(width: 42, alignment: .trailing)
                         }
                     }
                 }
-                .padding(.top, 1)
             }
+            .padding(.top, 1)
         }
     }
 
@@ -589,8 +711,8 @@ private struct TopAppsTile: View {
     }
 }
 
-private func loadColor(_ usage: Double, colorScheme: ColorScheme) -> Color {
-    if usage < 0.7 { return PanelPalette.calm }
-    if usage < 0.9 { return colorScheme == .dark ? PanelPalette.elevatedDark : PanelPalette.elevatedLight }
-    return PanelPalette.critical
+private func loadColor(_ usage: Double) -> Color {
+    if usage < 0.80 { return ControlCenterPalette.barNormal }
+    if usage < 0.92 { return ControlCenterPalette.warning }
+    return ControlCenterPalette.critical
 }

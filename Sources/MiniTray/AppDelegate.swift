@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sampler: sampler,
             theme: theme,
             onOpenSettings: { [weak self] in self?.openSettings() },
+            onHighlightChange: { [weak self] highlighted in self?.statusItem.setHighlighted(highlighted) },
             onClose: { [weak self] in self?.applyDemand() }
         )
         theme.onChange = { [weak self] in

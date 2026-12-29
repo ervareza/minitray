@@ -1,17 +1,23 @@
 import AppKit
 import MiniTrayCore
+import MiniTraySystem
 
 /// The single menu bar item that shows every enabled metric.
 final class StatusItemController: NSObject {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    /// AppKit already adds 8 pt left and right padding outside `item.length`, so matching
+    /// `ceil(image.size.width)` gives standard native menu bar spacing without extra right-side gap.
+    private static let horizontalPadding: CGFloat = 0
+
+    private let item: NSStatusItem
     private let store: SettingsStore
     private let onClick: (NSStatusBarButton) -> Void
-    var onAppearanceChange: (() -> Void)?
+    private let hasBattery: Bool
+    private let hasTemperature: Bool
+
     private var lastSegments: [TraySegment]?
     private var lastSnapshot = MetricsSnapshot.empty
-    private var lastAppearanceName: NSAppearance.Name?
+    private var lastLength: CGFloat = 0
     private var isHighlighted = false
-    private var appearanceObservation: NSKeyValueObservation?
     private var screenObserver: NSObjectProtocol?
 
     var button: NSStatusBarButton? { item.button }
@@ -19,24 +25,47 @@ final class StatusItemController: NSObject {
     init(store: SettingsStore, onClick: @escaping (NSStatusBarButton) -> Void) {
         self.store = store
         self.onClick = onClick
+
+        // Probe optional sensors once at startup so battery/temperature reserve their exact
+        // menu bar width from frame 0 and never jump wider 2 seconds later.
+        let initialBattery = BatteryReader().sample()
+        let initialTemp = TemperatureReader().celsius()
+        self.hasBattery = initialBattery != nil
+        self.hasTemperature = initialTemp != nil
+        var seed = MetricsSnapshot.empty
+        seed.battery = initialBattery
+        seed.temperatureCelsius = initialTemp
+        self.lastSnapshot = seed
+
+        let initialSegments = TrayLayout.segments(
+            settings: store.settings,
+            snapshot: seed,
+            hasBattery: hasBattery,
+            hasTemperature: hasTemperature
+        )
+        let initialImage = TrayRenderer.image(
+            for: initialSegments,
+            scale: Self.maxBackingScale()
+        )
+        let initialLength = ceil(initialImage.size.width) + Self.horizontalPadding
+        self.item = NSStatusBar.system.statusItem(withLength: initialLength)
+        self.lastLength = initialLength
         super.init()
+
         item.autosaveName = "MiniTray"
         if let button = item.button {
+            button.title = ""
             button.imagePosition = .imageOnly
+            button.imageScaling = .scaleNone
             button.target = self
             button.action = #selector(clicked(_:))
             button.setAccessibilityLabel("MiniTray")
-            lastAppearanceName = button.effectiveAppearance.name
-            appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] button, _ in
-                let newName = button.effectiveAppearance.name
-                DispatchQueue.main.async {
-                    guard let self, newName != self.lastAppearanceName else { return }
-                    self.lastAppearanceName = newName
-                    self.refreshAppearance()
-                    self.onAppearanceChange?()
-                }
-            }
         }
+        // Note: Do NOT KVO-observe `button.effectiveAppearance`. On dual-display Macs, AppKit's
+        // `-[NSStatusItem _redrawReplicantSnapshot:sourceView:]` temporarily mutates the button's
+        // appearance for the secondary screen; re-assigning `button.image` from that callback
+        // triggers an infinite replicant-redraw CPU loop. Because `TrayRenderer.image` is always a
+        // template mask (`isTemplate = true`), AppKit re-tints it automatically on every display.
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
@@ -48,18 +77,21 @@ final class StatusItemController: NSObject {
     }
 
     deinit {
-        appearanceObservation?.invalidate()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
     }
 
     /// Redraws only when what the tray shows actually changed.
     func update(snapshot: MetricsSnapshot) {
-        lastSnapshot = snapshot
-        render(snapshot: snapshot, force: false)
+        var merged = snapshot
+        // Preserve last known battery/temperature across transient nil reads so the status item
+        // never collapses and re-expands in macOS 26/27 MenuBarAgent.
+        if merged.battery == nil { merged.battery = lastSnapshot.battery }
+        if merged.temperatureCelsius == nil { merged.temperatureCelsius = lastSnapshot.temperatureCelsius }
+        lastSnapshot = merged
+        render(snapshot: merged, force: false)
     }
 
-    /// Forces the status bar button to re-tint its template image immediately on theme, wallpaper,
-    /// Liquid Glass, or display scale changes without waiting for the user to click the item.
+    /// Forces the status bar button to redraw at the current display scale and theme.
     func refreshAppearance() {
         render(snapshot: lastSnapshot, force: true)
     }
@@ -79,17 +111,38 @@ final class StatusItemController: NSObject {
     }
 
     private func render(snapshot: MetricsSnapshot, force: Bool) {
-        let segments = TrayLayout.segments(settings: store.settings, snapshot: snapshot)
+        let segments = TrayLayout.segments(
+            settings: store.settings,
+            snapshot: snapshot,
+            hasBattery: hasBattery,
+            hasTemperature: hasTemperature
+        )
         guard force || segments != lastSegments else { return }
         lastSegments = segments
         guard let button = item.button else { return }
-        lastAppearanceName = button.effectiveAppearance.name
-        let image = TrayRenderer.image(for: segments, scale: button.window?.backingScaleFactor)
+
+        let image = TrayRenderer.image(for: segments, scale: Self.maxBackingScale())
+        let targetLength = ceil(image.size.width) + Self.horizontalPadding
+        let lengthChanged = abs(targetLength - lastLength) > 0.5
+
+        if lengthChanged && targetLength > lastLength {
+            // Widen the MenuBarAgent slot BEFORE installing a wider image so it never draws over neighbors.
+            item.length = targetLength
+            lastLength = targetLength
+        }
         button.image = image
+        if lengthChanged && targetLength < lastLength {
+            item.length = targetLength
+            lastLength = targetLength
+        }
         if isHighlighted {
             button.highlight(true)
         }
         button.needsDisplay = true
+    }
+
+    private static func maxBackingScale() -> CGFloat {
+        max(NSScreen.screens.map(\.backingScaleFactor).max() ?? 2, 1)
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {

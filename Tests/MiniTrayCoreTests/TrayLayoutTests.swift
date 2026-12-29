@@ -50,3 +50,21 @@ private func snap() -> MetricsSnapshot {
     let cpu = TrayLayout.segments(settings: s, snapshot: x)[1]
     #expect(cpu.graphValues == [0, 0, 0, 0, 0, 0, 0.4, 0.6])
 }
+
+@Test func batteryAndTemperatureReserveWidthWhenHardwarePresent() {
+    var s = AppSettings.defaults
+    for i in s.trayItems.indices {
+        s.trayItems[i].enabled = s.trayItems[i].metric == .battery || s.trayItems[i].metric == .temperature
+    }
+    let segs = TrayLayout.segments(settings: s, snapshot: .empty, hasBattery: true, hasTemperature: true)
+    #expect(segs.map(\.metric) == [.battery, .temperature])
+    #expect(segs[0].lines == ["BAT", "—"])
+    #expect(segs[0].reservedLines == ["BAT", "100%"])
+    #expect(segs[1].lines == ["TEMP", "—"])
+    #expect(segs[1].reservedLines == ["TEMP", "100°"])
+}
+
+@Test func networkReservedLinesUseMegabytesForMaxWidth() {
+    let seg = TrayLayout.segments(settings: .defaults, snapshot: snap())[0]
+    #expect(seg.reservedLines == ["↑ 999 MB/s", "↓ 999 MB/s"])
+}

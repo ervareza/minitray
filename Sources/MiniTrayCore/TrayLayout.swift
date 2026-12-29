@@ -26,29 +26,42 @@ public enum TrayLayout {
     public static let placeholderSymbol = "gauge.with.dots.needle.33percent"
     static let graphBarCount = 8
 
-    public static func segments(settings: AppSettings, snapshot: MetricsSnapshot) -> [TraySegment] {
-        let segments = settings.trayItems.filter(\.enabled).compactMap { segment(for: $0, snapshot: snapshot) }
+    public static func segments(
+        settings: AppSettings,
+        snapshot: MetricsSnapshot,
+        hasBattery: Bool = false,
+        hasTemperature: Bool = false
+    ) -> [TraySegment] {
+        let segments = settings.trayItems.filter(\.enabled).compactMap {
+            segment(for: $0, snapshot: snapshot, hasBattery: hasBattery, hasTemperature: hasTemperature)
+        }
         if segments.isEmpty {
             return [TraySegment(metric: nil, style: .icon, lines: [], reservedLines: [], graphValues: [], symbolName: placeholderSymbol)]
         }
         return segments
     }
 
-    private static func segment(for item: TrayItemConfig, snapshot s: MetricsSnapshot) -> TraySegment? {
+    private static func segment(
+        for item: TrayItemConfig,
+        snapshot s: MetricsSnapshot,
+        hasBattery: Bool,
+        hasTemperature: Bool
+    ) -> TraySegment? {
         let p = Format.placeholder
         switch item.metric {
         case .network:
             let down = s.network.map { Format.rate($0.downBytesPerSecond, compact: false) } ?? p
             let up = s.network.map { Format.rate($0.upBytesPerSecond, compact: false) } ?? p
             let stacked = ["↑ \(up)", "↓ \(down)"]
-            let stackedReserved = ["↑ 999 KB/s", "↓ 999 KB/s"]
+            // Reserve with "MB/s" ("M" is wider than "K" in SF Pro) so width never jumps on fast transfers.
+            let stackedReserved = ["↑ 999 MB/s", "↓ 999 MB/s"]
             switch item.style {
             case .stacked:
                 return make(item, lines: stacked, reserved: stackedReserved)
             case .inline:
                 let downC = s.network.map { Format.rate($0.downBytesPerSecond, compact: true) } ?? p
                 let upC = s.network.map { Format.rate($0.upBytesPerSecond, compact: true) } ?? p
-                return make(item, lines: ["↓\(downC) ↑\(upC)"], reserved: ["↓999K ↑999K"])
+                return make(item, lines: ["↓\(downC) ↑\(upC)"], reserved: ["↓999M ↑999M"])
             case .graph:
                 let values = [
                     relative(s.network?.downBytesPerSecond, history: s.downHistory),
@@ -79,12 +92,21 @@ public enum TrayLayout {
                             graph: used.map { [$0] } ?? [], symbol: "internaldrive")
 
         case .battery:
-            guard let battery = s.battery else { return nil }
+            guard let battery = s.battery else {
+                guard hasBattery else { return nil }
+                return labelled(item, label: "BAT", value: p, reserved: "100%", graph: [0], symbol: "battery.50percent")
+            }
             return labelled(item, label: "BAT", value: "\(battery.percent)%", reserved: "100%",
                             graph: [Double(battery.percent) / 100], symbol: batterySymbol(battery))
 
         case .temperature:
-            guard let celsius = s.temperatureCelsius else { return nil }
+            guard let celsius = s.temperatureCelsius else {
+                guard hasTemperature else { return nil }
+                if item.style == .inline {
+                    return make(item, lines: [p], reserved: ["100°"])
+                }
+                return labelled(item, label: "TEMP", value: p, reserved: "100°", graph: [0], symbol: "thermometer.medium")
+            }
             let value = Format.temperature(celsius)
             let graph = [min(max((celsius - 30) / 70, 0), 1)]
             if item.style == .inline {

@@ -14,7 +14,12 @@ struct TrayTab: View {
             Text(L("Preview")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Image(nsImage: TrayRenderer.image(for: TrayLayout.segments(settings: store.settings, snapshot: model.snapshot)))
+                Image(nsImage: TrayRenderer.image(for: TrayLayout.segments(
+                    settings: store.settings,
+                    snapshot: model.snapshot,
+                    hasBattery: hasBattery,
+                    hasTemperature: hasTemperature
+                )))
                     .renderingMode(.template)
                     .foregroundStyle(theme.isDark ? Color.white : Color.black)
             }

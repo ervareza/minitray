@@ -21,9 +21,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = StatusItemController(store: store) { [weak self] button in
             self?.statusItemClicked(button)
         }
-        statusItem.onAppearanceChange = { [weak self] in
-            self?.panel.applyTheme()
-        }
         panel = PanelController(
             store: store,
             sampler: sampler,
